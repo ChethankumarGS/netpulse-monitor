@@ -1,0 +1,8 @@
+{
+  "services": {
+    "postgres": {"type": "tcp", "host": "127.0.0.1", "port": 5432},
+    "cache":    {"type": "tcp", "host": "127.0.0.1", "port": 6379},
+    "api":      {"type": "http", "url": "http://127.0.0.1:8000/health", "depends_on": ["postgres", "cache"]},
+    "web":      {"type": "http", "url": "http://127.0.0.1:3000/", "depends_on": ["api"]}
+  }
+}
