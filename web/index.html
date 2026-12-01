@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>NetPulse Monitor</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 24px; color: #1a1a1a; }
+  #summary { margin-bottom: 12px; }
+  svg { border: 1px solid #ccc; background: #fafafa; }
+  .node rect { stroke: #333; rx: 6; }
+  .up rect { fill: #cfe9cf; } .down rect { fill: #f3b6b6; } .impacted rect { fill: #f7dfa8; }
+  text { font-size: 12px; } .edge { stroke: #777; marker-end: url(#arrow); fill: none; }
+</style>
+<h1>NetPulse Monitor</h1>
+<div id="summary">loading...</div>
+<svg id="graph" width="900" height="420"><defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#777"/></marker></defs></svg>
+<script>
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text) e.textContent = text;
+  return e;
+}
+function depth(name, byName, memo = {}) {
+  if (name in memo) return memo[name];
+  const deps = byName[name].depends_on;
+  return memo[name] = deps.length ? 1 + Math.max(...deps.map(d => depth(d, byName, memo))) : 0;
+}
+async function refresh() {
+  const report = await (await fetch("/api/report")).json();
+  const byName = Object.fromEntries(report.services.map(s => [s.name, s]));
+  document.getElementById("summary").textContent =
+    `availability ${report.availability_pct}% | root causes: ${report.root_causes.join(", ") || "none"}`;
+  const levels = {};
+  report.services.forEach(s => (levels[depth(s.name, byName)] ||= []).push(s.name));
+  const pos = {};
+  Object.entries(levels).forEach(([lvl, names]) => names.forEach((n, i) => pos[n] = { x: 40 + lvl * 220, y: 40 + i * 80 }));
+  const svg = document.getElementById("graph");
+  svg.querySelectorAll("g, .edge").forEach(n => n.remove());
+  report.services.forEach(s => s.depends_on.forEach(d =>
+    svg.appendChild(el("line", { class: "edge", x1: pos[s.name].x, y1: pos[s.name].y + 20, x2: pos[d].x + 150, y2: pos[d].y + 20 }))));
+  report.services.forEach(s => {
+    const kind = s.up ? "up" : report.root_causes.includes(s.name) ? "down" : "impacted";
+    const g = el("g", { class: `node ${kind}`, transform: `translate(${pos[s.name].x},${pos[s.name].y})` });
+    g.appendChild(el("rect", { width: 150, height: 40 }));
+    g.appendChild(el("text", { x: 8, y: 17 }, s.name));
+    g.appendChild(el("text", { x: 8, y: 32 }, s.latency_ms == null ? "no response" : `${s.latency_ms} ms, loss ${s.loss_pct}%`));
+    svg.appendChild(g);
+  });
+}
+refresh(); setInterval(refresh, 5000);
+</script>
